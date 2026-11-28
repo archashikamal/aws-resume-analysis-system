@@ -8,6 +8,8 @@
 
 [What it does](#what-it-does) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Quick start](#quick-start) · [Configuration](#configuration) · [Project structure](#project-structure) · [Quality checks](#quality-checks) · [Deploy to AWS](#deploy-to-aws) · [Limitations](#limitations-to-know-before-you-rely-on-this)
 
+For a file-by-file explanation of the code and the API reference, see [DOCUMENTATION.md](DOCUMENTATION.md).
+
 ## What it does
 
 1. **Upload** your resume as a text-based PDF.
@@ -23,13 +25,27 @@ Scope, on purpose:
 
 ## Screenshots
 
-> These are placeholders. Replace each file in [`docs/screenshots/`](docs/screenshots/) with a real capture of the same name (the images below update automatically). Run the app with `MOCK_AI=true` and a fictional resume, at a 1280 px wide window unless noted.
+All screenshots use sample data (`MOCK_AI=true`) and a fictional resume.
 
-| | |
-| --- | --- |
-| ![Landing page](docs/screenshots/landing.png)<br>**Landing** (`/`) | ![Upload step](docs/screenshots/analyze.png)<br>**Analyze** (`/analyze`) |
-| ![Report](docs/screenshots/report.png)<br>**Report**, top (`/report/1`) | ![Report with margin notes](docs/screenshots/report-notes.png)<br>**Report**, resume with margin notes (section 03) |
-| ![History](docs/screenshots/history.png)<br>**History** (`/history`) | ![Report on a phone](docs/screenshots/report-mobile.png)<br>**Report on a phone** (390 px) |
+### Upload (`/analyze`)
+
+![Upload step with a drop area for the resume PDF](docs/screenshots/analyze.png)
+
+### Report (`/report/:id`)
+
+![Report summary showing a 57% match, 4 of 7 required skills](docs/screenshots/report.png)
+
+### Resume with margin notes
+
+![Resume sections with matched skills highlighted and rewrite notes in the margin](docs/screenshots/report-notes.png)
+
+### History (`/history`)
+
+![List of past analyses, newest first](docs/screenshots/history.png)
+
+### On a phone
+
+<img src="docs/screenshots/report-mobile.png" alt="Report on a 390 px wide phone screen" width="320">
 
 ## Architecture
 
@@ -83,14 +99,14 @@ sequenceDiagram
 
 Design decisions worth knowing:
 
-- **The model never computes the percentage.** It returns skill lists; the backend counts them, so the number always agrees with the lists.
+- **The model never computes the percentage.** It returns skill lists, and the backend divides the required skills that were matched by all required skills.
 - **Output is validated.** Bedrock's reply must match a Pydantic schema; malformed JSON gets one retry with the validation error fed back.
 - **Resume text lives in the database,** not S3. The PDF is stored for the record; analysis reads the extracted text.
 - **Section-wise resume view** is built server-side ([`services/sections.py`](backend/app/services/sections.py)): it splits the text on known headings and attaches each suggestion to the section it names.
 
 ## Quick start
 
-You need **Python 3.11** and **Node.js 18+**. No AWS account is needed to run it locally.
+You need **Python 3.11** and **Node.js 18.18+**. No AWS account is needed to run it locally.
 
 **1. Configure.** From the repo root:
 
@@ -168,10 +184,10 @@ frontend/                React + Vite + TypeScript + Tailwind
     components/ui/       design-system primitives (Button, Tag, Rule, Annotation, ...)
     components/          landing, analyze, report sections
     pages/               Home, Analyze, Report, History, DesignSystem, NotFound
-docs/screenshots/        README images (placeholders)
+docs/screenshots/        README images
 ```
 
-The UI follows a small design system, an "editor's red pen". Run the frontend and open `/design` to see every token and component. The rules are written down in [`CLAUDE.md`](CLAUDE.md).
+The UI follows a small design system, an "editor's red pen". Run the frontend and open `/design` to see every token and component. The colour and type tokens are defined in [`frontend/tailwind.config.ts`](frontend/tailwind.config.ts).
 
 ## Quality checks
 
@@ -212,13 +228,13 @@ The function's IAM role can do exactly this, and nothing else beyond writing its
 
 ### 1. Deploy with sample data first
 
-This needs no Bedrock access, so it proves the pipeline end to end. Choose where PDFs go: leave `ExistingBucketName` out to have the stack create a bucket, or point it at your own:
+This needs no Bedrock access, so it proves the pipeline end to end. In the commands below, replace `your-bucket-name` with your own bucket. Choose where PDFs go: leave `ExistingBucketName` out to have the stack create a bucket, or point it at your own:
 
 ```bash
 cd backend
 sam build
 sam deploy --guided --region ap-southeast-2 \
-  --parameter-overrides MockAi=true ExistingBucketName=resumelens-resumes-archashi
+  --parameter-overrides MockAi=true ExistingBucketName=your-bucket-name
 ```
 
 `--guided` asks for a stack name (e.g. `resumelens`) and writes `samconfig.toml` (git-ignored). Accept the defaults, and answer **yes** to "allow SAM CLI IAM role creation". When it finishes, note the `ApiUrl` output, then:
@@ -234,7 +250,7 @@ curl https://<ApiUrl>/health
 
 ```bash
 sam deploy --region ap-southeast-2 \
-  --parameter-overrides MockAi=false ExistingBucketName=resumelens-resumes-archashi
+  --parameter-overrides MockAi=false ExistingBucketName=your-bucket-name
 ```
 
 > **Pass the full set of overrides every time.** A `--parameter-overrides` flag replaces the list saved in `samconfig.toml`; anything you leave out goes back to the template default.
@@ -244,7 +260,7 @@ sam deploy --region ap-southeast-2 \
 ```bash
 sam deploy --region ap-southeast-2 --parameter-overrides \
   MockAi=false \
-  ExistingBucketName=resumelens-resumes-archashi \
+  ExistingBucketName=your-bucket-name \
   BedrockModelId=apac.amazon.nova-lite-v1:0 \
   "BedrockModelArns=arn:aws:bedrock:ap-southeast-2:<account-id>:inference-profile/apac.amazon.nova-lite-v1:0,arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0"
 ```
@@ -267,7 +283,7 @@ Local development at `http://localhost:5173` already works against the deployed 
 
 ```bash
 sam deploy --region ap-southeast-2 --parameter-overrides \
-  MockAi=false ExistingBucketName=resumelens-resumes-archashi \
+  MockAi=false ExistingBucketName=your-bucket-name \
   "CorsOrigins=http://localhost:5173,https://<your-frontend-host>"
 ```
 
@@ -313,10 +329,6 @@ aws s3 rb s3://<bucket> --force      # only if the stack created the bucket and 
 1. **SQLite on Lambda is ephemeral.** Lambda's only writable disk is `/tmp`, and it belongs to one execution environment. It is wiped whenever that environment is recycled (after idle time, on deploys, on scale-out), and a second concurrent environment starts with an *empty* database. What you will see: History empties after a quiet period, and an analysis can fail with "Resume not found" if it lands on a different environment than the upload. The PDFs themselves stay in S3, but the extracted text, reports and history do not. For a single-person demo, set `ReservedConcurrency=1` so every request uses one environment (the data still goes when it is recycled, and overlapping requests are throttled; it needs spare account concurrency). The path is configurable (`DATABASE_URL`, or the `DatabasePath` parameter), but it must stay under `/tmp`. For real use, move metadata to a managed database such as RDS/Aurora (the app uses SQLAlchemy, so this is mostly a `DATABASE_URL` and driver change plus migrations). Don't put SQLite on EFS.
 2. **Uploads are capped at 4 MB.** API Gateway passes the file to Lambda base64-encoded (about a third larger) inside a 6 MB request limit, so a 5 MB PDF doesn't fit. Build the frontend with `VITE_MAX_UPLOAD_MB=4` so it shows the same limit. To go higher, upload straight to S3 with a presigned URL.
 3. **The Lambda timeout is 60 s, but an analysis effectively has 30.** An HTTP API stops waiting for its integration after 30 seconds and returns a 503 (shown in the app as a generic server error), and that limit can't be raised. A slow analysis (a malformed-output retry adds a second model call) can therefore fail in the browser while the function carries on for up to 60 s and saves the result, so it may show up in History afterwards. The real fix is an asynchronous job (queue plus polling).
-4. **The API has no authentication.** Anyone with the URL can upload files and trigger Bedrock calls on your bill. Throttling bounds the damage but is not protection, and CORS only controls which *websites* may call the API from a browser, not who can call it. Put a JWT authorizer (e.g. Cognito) in front before sharing the URL.
+4. **The API has no authentication.** Anyone with the URL can upload files, trigger Bedrock calls on your bill, and **list and read every stored report, including resume text**. Throttling bounds the damage but is not protection, and CORS only controls which *websites* may call the API from a browser, not who can call it. Put a JWT authorizer (e.g. Cognito) in front before sharing the URL.
 5. **PDFs expire from S3 after `ResumeRetentionDays`** (for a bucket the stack creates; with your own bucket, that's your lifecycle rule). A stack-created bucket is also retained when the stack is deleted, deliberately, because it holds personal data. Empty and delete it yourself.
 6. **Cold starts.** The first request after idle adds roughly a second or two while Python imports and the database is created.
-
-## License
-
-TBD
