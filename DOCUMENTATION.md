@@ -118,7 +118,6 @@ In local development, `uvicorn` replaces API Gateway and Lambda, a local folder 
 │   │   └── index.css             global styles and print layout
 │   ├── public/favicon.svg
 │   └── (package and tool configuration)
-├── docs/screenshots/             images used by the README
 ├── .env.example                  configuration template
 └── README.md
 ```
@@ -695,5 +694,4 @@ Resumes are personal data. They are stored as PDFs (S3 or local folder) and as e
 | [.env.example](.env.example) | Configuration template |
 | [.gitignore](.gitignore) | Excludes secrets, databases, uploads and build output |
 | [.gitattributes](.gitattributes) | Uses LF line endings |
-| `docs/screenshots/` | README images |
 | `sample_resume_alex_morgan.pdf` | Sample resume for manual testing |

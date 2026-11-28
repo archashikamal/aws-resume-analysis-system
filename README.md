@@ -2,11 +2,9 @@
 
 **Find what your resume doesn't say yet.** Upload a text-based PDF resume, paste a job description, and get a skill gap report with specific rewrite advice, shown as a marked-up resume you can print or save as PDF.
 
-![ResumeLens landing page](docs/screenshots/landing.png)
-
 ## Contents
 
-[What it does](#what-it-does) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Quick start](#quick-start) · [Configuration](#configuration) · [Project structure](#project-structure) · [Quality checks](#quality-checks) · [Deploy to AWS](#deploy-to-aws) · [Limitations](#limitations-to-know-before-you-rely-on-this)
+[What it does](#what-it-does) · [Architecture](#architecture) · [Quick start](#quick-start) · [Configuration](#configuration) · [Project structure](#project-structure) · [Quality checks](#quality-checks) · [Deploy to AWS](#deploy-to-aws) · [Limitations](#limitations-to-know-before-you-rely-on-this)
 
 For a file-by-file explanation of the code and the API reference, see [DOCUMENTATION.md](DOCUMENTATION.md).
 
@@ -22,30 +20,6 @@ Scope, on purpose:
 - Text-based PDFs only (no OCR; scans are rejected with a clear message)
 - Job descriptions are pasted by the user (no job portal integration)
 - No complex scoring: the percentage is simply matched skills ÷ required skills
-
-## Screenshots
-
-All screenshots use sample data (`MOCK_AI=true`) and a fictional resume.
-
-### Upload (`/analyze`)
-
-![Upload step with a drop area for the resume PDF](docs/screenshots/analyze.png)
-
-### Report (`/report/:id`)
-
-![Report summary showing a 57% match, 4 of 7 required skills](docs/screenshots/report.png)
-
-### Resume with margin notes
-
-![Resume sections with matched skills highlighted and rewrite notes in the margin](docs/screenshots/report-notes.png)
-
-### History (`/history`)
-
-![List of past analyses, newest first](docs/screenshots/history.png)
-
-### On a phone
-
-<img src="docs/screenshots/report-mobile.png" alt="Report on a 390 px wide phone screen" width="320">
 
 ## Architecture
 
@@ -184,7 +158,6 @@ frontend/                React + Vite + TypeScript + Tailwind
     components/ui/       design-system primitives (Button, Tag, Rule, Annotation, ...)
     components/          landing, analyze, report sections
     pages/               Home, Analyze, Report, History, DesignSystem, NotFound
-docs/screenshots/        README images
 ```
 
 The UI follows a small design system, an "editor's red pen". Run the frontend and open `/design` to see every token and component. The colour and type tokens are defined in [`frontend/tailwind.config.ts`](frontend/tailwind.config.ts).
