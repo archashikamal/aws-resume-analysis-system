@@ -1,0 +1,261 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  ResumeLens backend. FastAPI on Lambda (via Mangum) behind an API Gateway HTTP API, resumes in
+  S3 (a new private bucket, or your existing one), skill analysis through Amazon Bedrock.
+  DEMO-GRADE: the API has no authentication and SQLite lives in /tmp. See the README, "Deploy to AWS".
+
+# Run SAM from this folder:  cd backend && sam build && sam deploy --guided --region ap-southeast-2
+
+# ---------------------------------------------------------------------------------------
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: >-
+      Model ID for the Converse API (becomes BEDROCK_MODEL_ID). In some regions the model can't be
+      called directly and needs its inference profile ID, e.g. apac.amazon.nova-lite-v1:0. If you
+      change this to a profile ID, also set BedrockModelArns.
+  BedrockModelArns:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional. Comma-separated ARNs the function may call with bedrock:InvokeModel. Leave empty to
+      allow exactly one thing: the foundation model BedrockModelId in the stack's region
+      (arn:aws:bedrock:<region>::foundation-model/<model-id>). For an inference profile, list the
+      profile ARN (arn:aws:bedrock:<region>:<account-id>:inference-profile/<profile-id>) AND the
+      foundation-model ARN for each region it can route to.
+  MockAi:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      "true" returns canned sample analyses and grants NO Bedrock permissions. Handy for a first
+      deploy and smoke test before Bedrock access is sorted out.
+  ExistingBucketName:
+    Type: String
+    Default: ""
+    Description: >-
+      Leave empty to create a new private, encrypted bucket with a lifecycle rule. Or give the name
+      of a bucket that already exists (e.g. resumelens-resumes-archashi) and the stack will only be
+      granted s3:PutObject on its resumes/ prefix. The stack does not manage that bucket's settings.
+  CorsOrigins:
+    Type: String
+    Default: http://localhost:5173
+    Description: >-
+      Browser origins allowed to call the API (your frontend's URL). Comma-separated, no spaces,
+      e.g. http://localhost:5173,https://app.example.com
+  MaxUploadMb:
+    Type: Number
+    Default: 4
+    MinValue: 1
+    MaxValue: 4
+    Description: >-
+      Resume size cap in MB. Capped at 4 because API Gateway hands Lambda the file base64-encoded
+      (about 4/3 larger) inside a 6 MB request limit.
+  ResumeRetentionDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Days before uploaded PDFs are deleted. Only applies to a bucket this stack creates.
+  DatabasePath:
+    Type: String
+    Default: /tmp/resumelens.db
+    AllowedPattern: ^/tmp/.+
+    Description: >-
+      Where the SQLite file lives. /tmp is the only writable path in Lambda and it is EPHEMERAL:
+      the data disappears when the execution environment is recycled.
+  ReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: >-
+      0 = don't reserve. Set to 1 to funnel every request through a single execution environment,
+      which keeps one /tmp SQLite database consistent for a one-person demo (needs account
+      concurrency headroom; overlapping requests then get throttled).
+
+Conditions:
+  UseBedrock: !Equals [!Ref MockAi, "false"]
+  CreateBucket: !Equals [!Ref ExistingBucketName, ""]
+  HasModelArnOverride: !Not [!Equals [!Ref BedrockModelArns, ""]]
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+
+Rules:
+  BedrockIsConfigured:
+    RuleCondition: !Equals [!Ref MockAi, "false"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref BedrockModelId, ""]]
+        AssertDescription: Set BedrockModelId, or deploy with MockAi=true.
+
+# ---------------------------------------------------------------------------------------
+Resources:
+  # Private, encrypted, TLS-only bucket for uploaded resume PDFs. Skipped when you point the
+  # stack at an existing bucket with ExistingBucketName.
+  ResumeBucket:
+    Type: AWS::S3::Bucket
+    Condition: CreateBucket
+    DeletionPolicy: Retain # resumes are personal data: don't delete them as a side effect of deleting the stack
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced # ACLs disabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireResumes
+            Status: Enabled
+            Prefix: resumes/
+            ExpirationInDays: !Ref ResumeRetentionDays
+          - Id: AbortStaleMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  ResumeBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: CreateBucket
+    Properties:
+      Bucket: !Ref ResumeBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyNonTlsAccess
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt ResumeBucket.Arn
+              - !Sub "${ResumeBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # The HTTP API is declared with plain CloudFormation resources, not SAM's HttpApi shortcut:
+  # SAM compiles CORS into the OpenAPI body and, when AllowOrigins is anything but a literal list,
+  # drops the rest of the CORS block (verified with the offline transform).
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${AWS::StackName}-api"
+      ProtocolType: HTTP
+      # With CORS configured here, API Gateway answers preflight requests itself and adds the CORS
+      # headers to responses (it ignores any the function sends), so this is the one that counts.
+      CorsConfiguration:
+        AllowOrigins: !Split [",", !Ref CorsOrigins]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type]
+        MaxAge: 600
+
+  ApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ApiFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  ApiDefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: $default # catch-all: FastAPI does the routing
+      Target: !Sub "integrations/${ApiIntegration}"
+
+  ApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: $default # no stage prefix in the URL
+      AutoDeploy: true
+      # Throttling is a cost guard: every analysis is a billable Bedrock call and the API is open.
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*"
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: . # this folder (backend/)
+      Handler: app.lambda_handler.handler
+      Runtime: python3.11
+      Architectures: [x86_64]
+      MemorySize: 1024 # more memory = more CPU; PDF parsing and the Bedrock client benefit
+      # NB: an HTTP API gives up on an integration after 30 s, whatever this says. Past 30 s the
+      # caller gets a 503, but the function keeps running (and saves its result) until this limit.
+      Timeout: 60
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref AWS::NoValue]
+      Environment:
+        Variables:
+          # AWS_REGION is provided by the Lambda runtime itself (the stack's region).
+          S3_BUCKET_NAME: !If [CreateBucket, !Ref ResumeBucket, !Ref ExistingBucketName]
+          LOCAL_STORAGE: "false"
+          MOCK_AI: !Ref MockAi
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          DATABASE_URL: !Sub "sqlite:///${DatabasePath}"
+          CORS_ORIGINS: !Ref CorsOrigins
+          MAX_UPLOAD_MB: !Ref MaxUploadMb
+      Policies:
+        # The app only ever writes resumes (it reads the text back from the database), so that is
+        # all it may do, and only under the resumes/ prefix. CloudWatch Logs access is added by SAM.
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: WriteResumePdfs
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Join
+                - ""
+                - - "arn:"
+                  - !Ref AWS::Partition
+                  - ":s3:::"
+                  - !If [CreateBucket, !Ref ResumeBucket, !Ref ExistingBucketName]
+                  - /resumes/*
+        # The Converse API is authorised by bedrock:InvokeModel. By default that is exactly one
+        # model in this region; BedrockModelArns replaces it (e.g. for an inference profile).
+        - !If
+          - UseBedrock
+          - Version: "2012-10-17"
+            Statement:
+              - Sid: InvokeAllowedBedrockModels
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !If
+                  - HasModelArnOverride
+                  - !Split [",", !Ref BedrockModelArns]
+                  - - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}"
+          - !Ref AWS::NoValue
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ApiFunction}"
+      RetentionInDays: 14
+
+# ---------------------------------------------------------------------------------------
+Outputs:
+  ApiUrl:
+    Description: Base URL of the API. Use it as VITE_API_URL when building the frontend.
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  ResumeBucketName:
+    Description: Bucket holding uploaded resume PDFs (a bucket this stack created is kept if the stack is deleted).
+    Value: !If [CreateBucket, !Ref ResumeBucket, !Ref ExistingBucketName]
+  FunctionName:
+    Description: Lambda function (logs are in CloudWatch under /aws/lambda/<name>).
+    Value: !Ref ApiFunction

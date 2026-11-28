@@ -1,0 +1,7 @@
+fastapi
+mangum
+python-multipart
+pydantic-settings
+sqlalchemy>=2.0
+pypdf
+boto3

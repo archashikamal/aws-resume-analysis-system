@@ -1,0 +1,75 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+5 0 obj
+<< /Length 1983 >>
+stream
+BT
+/F1 10 Tf
+50 780 Td
+12 TL
+(ALEX MORGAN) Tj T*
+(alex.morgan@email.com | linkedin.com/in/alexmorgan | github.com/alexmorgan | +1 \(555\) 234-5678) Tj T*
+() Tj T*
+(SUMMARY) Tj T*
+(Backend software engineer with 3 years of experience building Python web applications.) Tj T*
+(Proficient in Django and Flask. Comfortable with PostgreSQL and basic data modelling.) Tj T*
+(Experience deploying to Heroku. Familiar with JavaScript and React for frontend tasks.) Tj T*
+() Tj T*
+(EXPERIENCE) Tj T*
+() Tj T*
+(Software Engineer - Startup Inc., Austin TX \(Jan 2022 - Present\)) Tj T*
+(- Built and maintained REST APIs using Django REST Framework \(Python 3.10\)) Tj T*
+(- Wrote unit and integration tests with pytest; maintained ~80% coverage) Tj T*
+(- Managed PostgreSQL schemas and wrote raw SQL for reporting queries) Tj T*
+(- Deployed services to Heroku using Git-based CI/CD pipelines) Tj T*
+(- Collaborated in a 5-person team using Agile/Scrum \(2-week sprints, Jira\)) Tj T*
+() Tj T*
+(Junior Developer - Freelance \(Jun 2021 - Dec 2021\)) Tj T*
+(- Developed small Flask microservices for two local businesses) Tj T*
+(- Integrated Stripe payment API and SendGrid email notifications) Tj T*
+(- Wrote basic JavaScript / jQuery for client-side form validation) Tj T*
+() Tj T*
+(EDUCATION) Tj T*
+(B.Sc. Computer Science - University of Texas, Austin \(2017 - 2021\)  GPA 3.6) Tj T*
+() Tj T*
+(SKILLS) Tj T*
+(Languages:  Python, SQL, JavaScript, Bash) Tj T*
+(Frameworks: Django, Flask, Django REST Framework, React \(basic\)) Tj T*
+(Databases:  PostgreSQL, SQLite) Tj T*
+(Tools:      Git, GitHub, Docker \(basic\), Heroku, Jira, Linux) Tj T*
+(Testing:    pytest, unittest) Tj T*
+() Tj T*
+(PROJECTS) Tj T*
+(Personal Finance Tracker \(github.com/alexmorgan/finance-tracker\)) Tj T*
+(  Flask app with PostgreSQL backend; visualises monthly spending via Chart.js) Tj T*
+() Tj T*
+(Open-source Contribution: django-audit-log) Tj T*
+(  Fixed a bug in middleware; PR merged upstream) Tj T*
+() Tj T*
+ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000309 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+2344
+%%EOF
